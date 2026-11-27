@@ -1,137 +1,62 @@
-# 🚨 Smart Alert System - Known Face Suppression
+# Smart Alert Logic
 
-## 🎯 **How It Works**
+How the system decides which detections raise an alert. It is a convenience feature that cuts repeated alerts for a person you have enrolled. It is **not** an authorization system.
 
-Your IDS now has **intelligent alert suppression** - it will **NOT send SMS alerts** when known faces (like yourself) are detected!
+## Rules
 
-## ✅ **What's Been Updated**
+Face matching runs first, on every frame. Its result decides whether motion and person alerts are suppressed.
 
-### **1. Enhanced Face Recognition**
+| Situation | Face alert | Motion alert | YOLO person alert |
+| --- | --- | --- | --- |
+| Enrolled face visible, or seen in the last 5 s | none | suppressed | suppressed |
+| Unknown face visible | **sent** | sent | sent |
+| Enrolled and unknown faces visible together | **sent** (unknown face is never suppressed) | suppressed | suppressed |
+| Motion, no face detected | none | sent | none |
+| Person (YOLO), no face detected | none | none | sent |
 
-- ✅ Upgraded from basic face detection to **real face recognition**
-- ✅ Uses `face_recognition` library for accurate identification
-- ✅ Trained with your face: **"Santanu Ojha"**
-- ✅ Distinguishes between **known** and **unknown** faces
+Notes:
 
-### **2. Smart Alert Logic**
+- The 5-second memory of an enrolled face (`known_face_cache_duration` in `main.py`) stops alerts from flickering when face matching misses a frame.
+- Each alert type (`motion`, `face`, `yolo`) has its own cooldown, 60 s by default (`ALERT_COOLDOWN_SECONDS`). A second event of the same type inside the window sends no SMS.
+- SMS is sent from background threads, so sending does not block the video loop.
 
-- ✅ **Known Face Present** → **NO ALERTS** sent
-- ✅ **Only Unknown Faces** → **SMS ALERTS** sent
-- ✅ **Motion/YOLO suppressed** when known faces are present
+## Known limitations
 
-### **3. Files Updated**
+- **Recognition is not authorization.** Any enrolled face suppresses motion and person alerts, whoever it is and whatever the situation. A photo or video of an enrolled person may also be accepted.
+- **Alerts need `SAVE_DETECTIONS=True`.** In `main.py` the SMS call sits inside `if self.save_detections ...`, so setting `SAVE_DETECTIONS=False` also turns off SMS. Keep it `True`, or change the code so alerts do not depend on saving images.
+- **Small or distant faces can be missed.** Face detection runs on a frame scaled to 25% of its size, so a face that is small in the image may not be found. Motion and person alerts are then not suppressed.
+- **Matching tolerance is fixed at 0.6** in `enhanced_face_detector.py`. The `FACE_RECOGNITION_THRESHOLD` setting is read by `main.py` but is not passed to the matcher.
+- **No error rates have been measured.** How often a known person is missed, or a stranger is accepted, is untested.
 
-- ✅ `main.py` - Enhanced with smart alert suppression
-- ✅ `demo.py` - Enhanced with smart console logging
-- ✅ Both now use `EnhancedFaceDetector`
-
-## 🔄 **Alert Behavior**
-
-### **BEFORE (Old System)**
-
-```
-❌ Motion detected → SMS ALERT (even if you're home)
-❌ Face detected → SMS ALERT (even if it's you)
-❌ YOLO person → SMS ALERT (even if it's you)
-```
-
-### **AFTER (New System)**
-
-```
-✅ Your face detected → NO ALERTS (you're authorized)
-❌ Unknown face → SMS ALERT (intruder!)
-✅ Motion + Your face → NO ALERT (you're moving around)
-❌ Motion + No face → SMS ALERT (motion without person)
-❌ Motion + Unknown face → SMS ALERT (unauthorized person)
-```
-
-## 🧠 **Smart Detection Logic**
-
-1. **Face Detection First** - System checks for faces on **EVERY frame** for maximum responsiveness
-2. **Known Face Check** - If "Santanu Ojha" is detected → suppress other alerts
-3. **Unknown Face Alert** - If "Unknown" is detected → send SMS alerts
-4. **Motion/YOLO Suppression** - No alerts when known faces are present
-
-## 📱 **Visual Feedback**
-
-### **On Screen Display:**
-
-- **Green Text**: "KNOWN FACE PRESENT - ALERTS SUPPRESSED"
-- **Modified Alerts**: "(No Alert - Known Face)" when suppressed
-- **Face Names**: Shows detected face names on screen
-
-## 🧪 **Testing Your System**
-
-### **Test 1: Face Recognition**
+## Try it
 
 ```bash
-python test_face_recognition.py
+python train_faces.py        # enroll yourself (option 1), or test recognition (option 5)
+python demo.py               # console log only, no SMS
+python main_no_sms.py        # full pipeline, console alerts
+python main.py               # full pipeline with Twilio SMS
 ```
 
-- Look at camera
-- Should show "AUTHORIZED PERSON" in GREEN for you
-- Should show "UNKNOWN PERSON" in RED for others
+Expected behavior with `main_no_sms.py`:
 
-### **Test 2: Demo Mode**
+- You are in view: the screen shows "KNOWN FACE PRESENT - ALERTS SUPPRESSED", and motion and person detections are logged as suppressed.
+- You leave the view: motion and person detections raise alerts again after the 5-second memory expires.
+- Someone not enrolled appears: an "UNKNOWN PERSON!" alert is raised.
 
-```bash
-python demo.py
-```
+## Adding people
 
-- When you're visible → Face detections logged, motion/YOLO suppressed
-- When you're not visible → All detections logged normally
+Run `python train_faces.py` and choose option 1 (camera) or 2 (image file). See `FACE_TRAINING_GUIDE.md` for the details and a naming caveat.
 
-### **Test 3: Full System**
+## Troubleshooting
 
-```bash
-python main.py
-```
+**Alerts keep firing while you are in view**
 
-- When you're visible → Visual "ALERTS SUPPRESSED" message, no SMS
-- When unknown person → SMS alerts sent normally
+1. Check that face detection is on (`F` toggles it).
+2. Make sure your face is large enough in the frame and well lit.
+3. Re-enroll with `python train_faces.py`.
 
-## 🎛️ **Adding More Known Faces**
+**An enrolled person is not recognized**
 
-To add family members or other authorized people:
-
-```bash
-python train_faces.py
-```
-
-1. Choose option `1` (Capture from camera)
-2. Enter their name (e.g., "Mom", "Dad", "Sarah")
-3. They look at camera and press SPACE
-4. System now recognizes them too!
-
-## 📊 **Current Status**
-
-- ✅ **Known Faces**: 1 person ("Santanu Ojha")
-- ✅ **Smart Alerts**: Enabled
-- ✅ **Face Recognition**: Active
-- ✅ **Alert Suppression**: Working
-
-## 🔧 **Troubleshooting**
-
-### **If face not being recognized:**
-
-1. Make sure lighting is good
-2. Look directly at camera
-3. Re-train face: `python train_faces.py`
-
-### **If still getting alerts when you're home:**
-
-1. Check face detection is enabled (F key in main system)
-2. Ensure you're in camera view
-3. Verify training: `python test_face_recognition.py`
-
-## 💡 **Benefits**
-
-✅ **No False Alarms** - Won't alert when you're home  
-✅ **Family Friendly** - Add multiple known faces  
-✅ **Smart Security** - Only alerts for real intruders  
-✅ **Battery Saving** - Fewer unnecessary notifications  
-✅ **Better UX** - System learns who belongs
-
----
-
-**Your IDS is now a SMART security system that knows the difference between you and intruders!** 🎉
+1. Use a clear, front-facing photo in good light.
+2. Move closer to the camera (see the downscaling note above).
+3. Use option 5 in `train_faces.py` to test recognition on its own.
